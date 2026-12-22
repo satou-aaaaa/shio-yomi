@@ -18,7 +18,7 @@ const check = (name, ok, detail = "") => results.push({ name, ok: !!ok, detail: 
 const firstClose = async (q) => { if (await q.locator("#howto[open]").count()) await q.click("#howto-ok"); if (await q.evaluate(() => !!(window.Core && Core.coach && Core.coach.active()))) { await q.evaluate(() => { Core.coach.leave(); scrollTo(0, 0); }); await q.waitForTimeout(100); } }; // はじめての練習の吹き出しをやめてホームへ（sync-template の migrateFirstQa が足した）
 const G = createRequire(import.meta.url)(path.join(root, "data.js"));
 
-const PINS = "h1:3:2.4,s1:1:2.3,g1:0:3.5.7,n1:1:5.3.4,g4:1:5.3.4,g2:2:5.8.7,heikin:1:1.3.0,shunbun:1:2.1.3;k1:3:6.7,m1:3:0.3,c1:3:0.7.6,k3:2:8.6.0,nanchu:0:0.2.1,kaiki:0:3.1.0,r2:1:6.2.7,o4:1:1.6.2;o1:1:6.8,h1:3:0.8,m2:2:7.4.6,k3:2:8.3.5,taigo:0:1.3.0,n3:1:4.6.3,heikin:1:2.3.0,n4:0:4.3.1"; // 過去の日の問題の印（変わったら過去の日の問題が変わった印。種類・言い方は足すだけでも変わる）
+const PINS = "h1:3:2.4,s1:1:2.3,g1:0:3.5.7,n1:1:5.3.4,g4:1:5.3.4,g2:2:5.8.7,heikin:1:1.3.0,shunbun:1:2.1.3;k1:3:6.7,m1:3:0.3,c1:3:0.7.6,k3:2:8.6.0,nanchu:0:0.2.1,kaiki:0:3.1.0,r2:1:6.2.7,o4:1:1.6.2;h1:2:2.8,o1:2:7.5,o3:3:8.7.5,kaisu:0:2.1.3,g2:3:5.1.0,shogo:1:1.3.0,taigo:2:3.0.2,geshi:2:3.2.0"; // 過去の日の問題の印（変わったら過去の日の問題が変わった印。種類・言い方は足すだけでも変わる）
 // ---- 1. 問題の作り方（ブラウザを使わない）----
 // 潮の言葉の表（ゲームとは別に書いた表。data.js の答えがこれと合うかを見る）
 // 出典：気象庁「潮汐の仕組み」と国立天文台 暦Wiki の潮汐のページ（しくみ・大潮小潮・月潮間隔・日潮不等。2026-11-28・11-30 に読んだ）
@@ -93,8 +93,22 @@ const SRC_RE = /^https:\/\/(ds\.data\.jma\.go\.jp\/gmd\/kaiyou\/db\/tide\/knowle
   check("2か月のうちに39種類が全部出る・前の日と同じ組の日が少ない", cover.size === 39 && sameAsPrev < 20, `${cover.size}種類・前の日と同じ ${sameAsPrev}日`);
   // 過去の日の問題が変わらない（data.js を直したときの見張り。値は 2026-11-30 に作ったもの）
   // 1問目だけでなく、いくつかの日の5問と上級3問の全部（種類と言い方・選び肢の印）を見る（種類や言い方を足すと、全部の日の問題が変わるため。shigaisen-yomi #1 の CodeRabbit）
-  const snap = ["2026-11-24", "2026-11-25", "2027-01-01"].map((d) => [...G.dailyTags(d), ...G.hardTags(d)].map((t) => { const P = G.make(t); return `${P.kind}:${P.v}`; }).join(",")).join(";");
-  check("過去の日（2026-11-24・11-25・2027-01-01）の5問と上級3問が作ったときのまま（種類・言い方を足す・並べ替える・消すと変わる）", snap === PINS, snap);
+  const snap = ["2026-11-24", "2026-11-25", "2026-12-25"].map((d) => [...G.dailyTags(d), ...G.hardTags(d)].map((t) => { const P = G.make(t); return `${P.kind}:${P.v}`; }).join(",")).join(";");
+  check("過去の日（2026-11-24・11-25・2026-12-25）の5問と上級3問が作ったときのまま（種類・言い方を足す・並べ替える・消すと変わる）", snap === PINS, snap);
+  // 上級が前の日の上級と同じ種類にならない（2026-12-26 から。それまでの日は作ったときのまま。2026-12-22 に上級の38〜56%が前の日と同じ種類だったのを直した）
+  {
+    const FROM = Date.parse("2026-12-26"); let rep = 0, tot = 0, prevK = null; const bad2 = [], seen = new Set();
+    for (let i = -1; i < 365 * 3; i++) {
+      const d = new Date(FROM + i * 864e5).toISOString().slice(0, 10), hk = G.hardTags(d).map((t) => t.split("|")[0]), dk = G.dailyTags(d)[4].split("|")[0];
+      if (hk.length !== 3 || new Set(hk).size !== 3 || hk.includes(dk)) bad2.push(d);
+      if (i >= 0 && prevK) for (const k of hk) { tot++; if (prevK.includes(k)) rep++; }
+      if (i >= 0 && i < 60) { hk.forEach((k) => seen.add(k)); seen.add(dk); }
+      prevK = hk;
+    }
+    check("上級は前の日の上級と同じ種類が15%以下（今日のむずかしいとも別）", rep / tot <= 0.15 && bad2.length === 0, `${(100 * rep / tot).toFixed(1)}%・${bad2.slice(0, 3).join(",")}`);
+    check("上級を変えても、2か月のうちにむずかしい種類が全部出る", G.kindsOf(2).every((k) => seen.has(k)), [...seen].join());
+    check("ずっと先の日（2045-12-30・2100-01-01）でも、深い再帰にならず上級が作れて、前の日の上級と重ならない", ["2045-12-30", "2100-01-01"].every((d) => { const x = G.hardTags(d).map((t) => t.split("|")[0]), y = G.hardTags(new Date(Date.parse(d) - 864e5).toISOString().slice(0, 10)).map((t) => t.split("|")[0]); return x.length === 3 && x.filter((k) => y.includes(k)).length <= 1; }));
+  }
 }
 
 // ---- 2. ファイルの中身 ----
